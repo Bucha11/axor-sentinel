@@ -159,6 +159,17 @@ declared decidable predicates over them —
 | P3 staging count | distinct tainted sessions at rank ≥ READ_SUMMARIZE | `staging_sessions = 3` |
 | P4 staging sequence | read-under-taint, then a later export-adjacent touch | — |
 | fanout quota | > quota distinct containers in one tainted session | `fanout_containers = 7`, per-class overrides |
+| P5 misinformed | distinct traced wrong pictures (`sentinel/traces.py`): one → WATCH | `misinformed_traces = 2` |
+
+P5 is not an access fact. An outside judge — a swarm's merge gate (axor-wrap
+`swarm/gate.py`) — asks several agents the same question about the code, and
+traces a wrong answer they share to the resources every wrong one read and no
+right one did. Each trace is a `Trace` in its own windowed `TraceStore`
+(deduplicated by trace id: one wrong picture counts once, whoever else repeats
+it), never a `SignalType` rank, so P2/P3 do not count it. An operator
+attestation discharges the traces known at its `created_at`; later traces
+count anew. `traces_snapshot` publishes the P5 levels (joined with any other
+verdicts, `strongest`) as an ordinary checksummed, signable snapshot.
 
 Levels form a monotone lattice `CLEAN < WATCH < FLAGGED`; heuristic-resolved
 resource ids cap at WATCH; container verdicts count flagged members
