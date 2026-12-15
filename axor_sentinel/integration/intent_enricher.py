@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -70,14 +71,18 @@ class SnapshotIntentEnricher:
         enricher = SnapshotIntentEnricher(snapshot)
     """
 
-    def __init__(self, snapshot: ReputationSnapshot | None = None) -> None:
+    def __init__(self, snapshot: ReputationSnapshot | None = None,
+                 path_roots: Mapping[str, str] | None = None) -> None:
         self._snapshot = snapshot
+        # the sink's own roots: the same file gets the same id on both paths
+        self._path_roots = dict(path_roots or {})
 
     @classmethod
-    def from_dir(cls, snapshot_dir: Path) -> SnapshotIntentEnricher:
+    def from_dir(cls, snapshot_dir: Path,
+                 path_roots: Mapping[str, str] | None = None) -> SnapshotIntentEnricher:
         """Load snapshot from directory and return an enricher instance."""
         snapshot = load_snapshot(Path(snapshot_dir))
-        return cls(snapshot)
+        return cls(snapshot, path_roots)
 
     def reload(self, snapshot_dir: Path) -> None:
         """Reload the snapshot from disk. Call after each audit cycle.
@@ -171,7 +176,7 @@ class SnapshotIntentEnricher:
         args = intent.payload.get("args", {})
         tool = intent.payload.get("tool", "")
 
-        identity = derive_identity(tool, args)
+        identity = derive_identity(tool, args, self._path_roots)
         if identity is None:
             return None
         return identity.resource_id, identity.container_id

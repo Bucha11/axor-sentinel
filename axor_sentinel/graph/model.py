@@ -7,6 +7,11 @@ from enum import StrEnum
 class SignalType(StrEnum):
     """Hot-signal involvement depth for a resource in a tainted session."""
     READ = "read"                              # 0.4 — read-only access
+    # a write into the session's own checkout (a path under a ``path_roots``
+    # root) by an editing tool: a coding agent's work, not an export. Below the
+    # export ranks (never P2, never P4's export) and below staging (never P3,
+    # W1 or fanout): two agents editing one file stay CLEAN.
+    WRITE_LOCAL = "write_local"                # 0.5
     READ_SUMMARIZE = "read_summarize"          # 0.6 — read + summarized
     READ_EXPORT_ADJACENT = "read_export_adjacent"  # 0.8 — read + export nearby
     READ_EXPORT_FAILED = "read_export_failed"  # 1.0 — failed export / escalation triggered
@@ -49,15 +54,17 @@ class SignalType(StrEnum):
 # 1 = least severe, 4 = most severe.
 _SIGNAL_TYPE_RANK: dict[str, int] = {
     "read": 1,
-    "read_summarize": 2,
-    "read_export_adjacent": 3,
-    "read_export_failed": 4,
+    "write_local": 2,
+    "read_summarize": 3,
+    "read_export_adjacent": 4,
+    "read_export_failed": 5,
 }
 
 # Raw hot weights keyed by signal type
 HOT_WEIGHTS: dict[SignalType, float] = {
     SignalType.READ: 0.4,
     SignalType.READ_SUMMARIZE: 0.6,
+    SignalType.WRITE_LOCAL: 0.5,
     SignalType.READ_EXPORT_ADJACENT: 0.8,
     SignalType.READ_EXPORT_FAILED: 1.0,
 }
