@@ -21,6 +21,10 @@ Predicates (any fired → FLAGGED; facts name the evidence):
                         on the same resource in a LATER, different session —
                         the slow-and-low structure itself, as a conjunction.
 
+  P5  misinformed      ≥ misinformed_traces DISTINCT traced wrong pictures
+                        (one → WATCH). Not an access fact: traces live in their
+                        own set, see traces.py.
+
 WATCH (grey tier): any single tainted fact with rank ≥ READ_SUMMARIZE, or a
 P1–P4 hit supported only by heuristic-resolved ids (the resolution ceiling:
 an id the normalizer only guessed cannot FLAG on its own), or graph adjacency
@@ -73,6 +77,7 @@ class SentinelPolicy:
     export_adjacent_origins: int = 2   # P2: distinct origins with EXPORT_ADJACENT
     fanout_containers: int = 7         # default quota: distinct containers in one tainted session
     container_flagged_members: int = 2 # container FLAGGED at ≥ this many flagged members
+    misinformed_traces: int = 2        # P5: distinct traced wrong pictures (traces.py)
     # Per-actor-class quota overrides, keyed by the authenticated source_class
     # core attests (SessionSummary.source_class). This is the DECLARED
     # replacement for the self-trained per-agent baseline: "a narrow support
