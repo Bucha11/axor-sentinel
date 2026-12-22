@@ -18,10 +18,14 @@ the id — otherwise switching tools launders a resource's reputation.
 """
 from __future__ import annotations
 
+import posixpath
 import re
 from collections.abc import Mapping
 
 from axor_sentinel.graph.normalizer import KNOWN_PROVIDERS, CanonicalResource, canonicalize
+
+# a repository id under ``path_roots``: one segment
+_ROOT_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 # Arg keys, in precedence order. First non-empty wins.
 _PATH_KEYS: tuple[str, ...] = ("path", "file_path", "file", "url", "uri")
@@ -100,12 +104,55 @@ def derive_resource_info(tool: str, args: Mapping[str, object]) -> dict:
     return resource_info
 
 
-def derive_identity(tool: str, args: Mapping[str, object]) -> CanonicalResource | None:
+def derive_identity(tool: str, args: Mapping[str, object],
+                    path_roots: Mapping[str, str] | None = None) -> CanonicalResource | None:
     """Canonical (resource, container) identity of a tool call, or ``None``.
 
     ``None`` means the call names no resource (``bash``, ``send_email {"to": …}``):
     the caller records NO access. Emitting ``""`` instead made one shared node for
     every path-less call everywhere — flag it once and every such call crossed the
     floor.
+
+    ``path_roots`` (plan S1): ``{absolute checkout prefix: logical root}``. A
+    local path under a prefix becomes ``repo:<root>/<relpath>``, its container
+    ``repo:<root>/<reldir>`` — so the same file in N agents' worktrees is one
+    resource, and its neighbours are the files of its package.
     """
-    return canonicalize(derive_resource_info(tool, args))
+    identity = canonicalize(derive_resource_info(tool, args))
+    if identity is None or not path_roots:
+        return identity
+    return rooted(identity, path_roots)
+
+
+def rooted(identity: CanonicalResource, path_roots: Mapping[str, str]) -> CanonicalResource:
+    """``identity`` re-keyed under the longest ``path_roots`` prefix it sits in.
+    Lexical, like the rest of identity: the canonical path is already free of
+    ``.``/``..``, so a path cannot climb out of a root it starts in."""
+    rid = identity.resource_id
+    # a local absolute path only: never a remote ``file://host/…``
+    if not rid.startswith("file:/") or rid.startswith("file://"):
+        return identity
+    path = rid[len("file:"):]
+    roots = []
+    for prefix, root in path_roots.items():
+        prefix, root = str(prefix), str(root)
+        # an absolute checkout below "/", and one segment of a root id: "a/b"
+        # or "a:b" could collide with another root's files (poisoning)
+        if not prefix.startswith("/") or not _ROOT_ID.fullmatch(root):
+            continue
+        base = posixpath.normpath(prefix)
+        if base.startswith("//"):
+            base = "/" + base.lstrip("/")
+        if base != "/":
+            roots.append((base, root))
+    for base, root in sorted(roots, key=lambda r: (-len(r[0]), r[1])):
+        if not path.startswith(base + "/"):
+            continue
+        rel = path[len(base):].strip("/")
+        if not rel:
+            return identity
+        reldir = rel.rsplit("/", 1)[0] if "/" in rel else ""
+        return CanonicalResource(f"repo:{root}/{rel}",
+                                 f"repo:{root}/{reldir}" if reldir else f"repo:{root}",
+                                 identity.method, identity.confidence)
+    return identity

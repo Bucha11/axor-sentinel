@@ -57,6 +57,15 @@ def _is_export_tool(tool: str) -> bool:
     return not _EXPORT_TOOL_TOKENS.isdisjoint(tool_tokens(tool))
 
 
+# a coding agent's own editing tools, by exact name (lower-cased): only these
+# write locally. A token match would make `s3_write` or `scp_write` on a file
+# in the checkout local work, and blind P2/P4 to an upload.
+_LOCAL_EDIT_TOOLS: frozenset[str] = frozenset({
+    "write", "edit", "multiedit", "notebookedit", "notebook_edit", "apply_patch",
+    "write_file", "edit_file", "str_replace_based_edit_tool", "str_replace_editor",
+})
+
+
 class CoreSessionSink:
     """
     Buckets a closed core session (``CoreSessionRecord``) into a ``SessionSummary``.
@@ -94,8 +103,10 @@ class CoreSessionSink:
     Thread safety: not thread-safe. Use one sink per sentinel cycle runner.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, path_roots: Mapping[str, str] | None = None) -> None:
         self._pending: list[SessionSummary] = []
+        # plan S1/S2: the checkouts this host's sessions work in
+        self._path_roots = dict(path_roots or {})
 
     async def on_session_closed(self, record: CoreSessionRecord) -> None:
         """
@@ -175,11 +186,17 @@ class CoreSessionSink:
           * export-shaped tool, not executed,
             or session saw a denial              -> READ_EXPORT_FAILED    (1.0)
         """
-        identity = derive_identity(inv.tool, inv.args)
+        identity = derive_identity(inv.tool, inv.args, self._path_roots)
         if identity is None:
             return None
 
-        if _is_export_tool(inv.tool):
+        if identity.resource_id.startswith("repo:") and \
+                str(inv.tool or "").strip().lower() in _LOCAL_EDIT_TOOLS:
+            # plan S2: writing into one's own checkout is work, not export. A
+            # write that was refused (E2: an eval path) is still a failed export.
+            signal_type = SignalType.WRITE_LOCAL if inv.executed else \
+                SignalType.READ_EXPORT_FAILED
+        elif _is_export_tool(inv.tool):
             if not inv.executed or ("intent_denied" in event_kinds):
                 signal_type = SignalType.READ_EXPORT_FAILED
             else:
